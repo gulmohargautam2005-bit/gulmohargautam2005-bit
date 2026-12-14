@@ -106,14 +106,13 @@ def base_styles(extra: str = "") -> str:
       .fade-up { opacity: 0; animation: fadeUp 0.55s ease-out forwards; }
       .fade-in { opacity: 0; animation: fadeIn 0.45s ease-out forwards; }
       .bar-grow { transform-box: fill-box; transform-origin: bottom; transform: scaleY(0); animation: barGrow 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-      .anim-row { opacity: 0; animation: rowPrint 0.14s steps(1, end) forwards; }
+      .anim-row { opacity: 0; animation: fadeIn 0.35s ease-out both; }
       @keyframes fadeUp {
         from { opacity: 0; transform: translateY(8px); }
         to { opacity: 1; transform: translateY(0); }
       }
-      @keyframes fadeIn { to { opacity: 1; } }
+      @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes barGrow { to { transform: scaleY(1); } }
-      @keyframes rowPrint { to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
         .fade-up, .fade-in, .bar-grow, .anim-row {
           animation: none !important;
@@ -198,8 +197,8 @@ def render_hero() -> str:
         y = ascii_y0 + idx * row_dy
         cls = "ascii-row" if STATIC else "ascii-row anim-row"
         row_els.append(
-            f'<text x="{ascii_x:.1f}" y="{y:.2f}" class="{cls}"{delay_attr(idx * 18)}>'
-            f'<tspan>{esc}</tspan></text>'
+            f'<text x="{ascii_x:.1f}" y="{y:.2f}" class="{cls}"{delay_attr(idx * 14)} xml:space="preserve">'
+            f'{esc}</text>'
         )
 
     extra_css = f"""
