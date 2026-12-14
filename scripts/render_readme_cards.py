@@ -7,6 +7,7 @@ import html
 import io
 import json
 import os
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -361,9 +362,9 @@ def render_bars(data: dict) -> str:
             f'<rect x="{x:.1f}" y="{by:.1f}" width="{bar_w:.0f}" height="{bh:.1f}" rx="5" fill="{fill}"{cls_attr}{delay_attr(delay)} />'
         )
         if is_best:
-            cls_lbl = "" if STATIC else ' class="fade-in"'
+            cls_lbl = "mono" if STATIC else "mono fade-in"
             bars_svg.append(
-                f'<text x="{cx:.1f}" y="{by - 10:.1f}" text-anchor="middle" class="mono" font-size="13.5" fill="{BRAND}"{cls_lbl}{delay_attr(delay + 180)}>{cnt}</text>'
+                f'<text x="{cx:.1f}" y="{by - 10:.1f}" text-anchor="middle" class="{cls_lbl}" font-size="13.5" fill="{BRAND}"{delay_attr(delay + 180)}>{cnt}</text>'
             )
 
         lbl_fill = BRAND if is_best else MUTED
@@ -644,7 +645,10 @@ def main() -> None:
         (CARDS_DIR / f"repo-{i}.svg").write_text(render_repo_card(*r), encoding="utf-8")
 
     (CARDS_DIR / "stack.svg").write_text(render_stack(), encoding="utf-8")
-    print(f"Rendered 15 SVG cards into {CARDS_DIR} (STATIC={int(STATIC)})")
+    svg_files = sorted(CARDS_DIR.glob("*.svg"))
+    for p in svg_files:
+        ET.fromstring(p.read_text(encoding="utf-8"))
+    print(f"Rendered and XML-validated {len(svg_files)} SVG cards into {CARDS_DIR} (STATIC={int(STATIC)})")
 
 
 if __name__ == "__main__":
