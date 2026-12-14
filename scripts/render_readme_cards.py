@@ -139,7 +139,7 @@ def delay_attr(ms: int) -> str:
     return "" if STATIC else f' style="animation-delay:{ms}ms"'
 
 
-def build_ascii_rows(rows: int = 96) -> tuple[list[str], int]:
+def build_ascii_rows(rows: int = 90, char_aspect: float = 0.80) -> tuple[list[str], int]:
     """Convert background-removed Option A portrait into monochrome ASCII lines."""
     src_path = CUTOUT_PATH if CUTOUT_PATH.exists() else PHOTO_PATH
     im = Image.open(src_path).convert("RGB")
@@ -147,19 +147,19 @@ def build_ascii_rows(rows: int = 96) -> tuple[list[str], int]:
     bg_mask = raw >= 247
 
     gray = Image.fromarray(raw.astype(np.uint8))
-    gray = ImageEnhance.Contrast(gray).enhance(1.68)
-    gray = ImageEnhance.Sharpness(gray).enhance(1.6)
+    gray = ImageEnhance.Contrast(gray).enhance(1.65)
+    gray = ImageEnhance.Sharpness(gray).enhance(1.5)
     g = np.array(gray, dtype=np.float32) / 255.0
-    g = np.power(g, 1.22) * 255.0
+    g = np.power(g, 1.18) * 255.0
     g[bg_mask] = 255.0
 
-    char_aspect = 0.58
     cols = int(rows * (im.width / im.height) / char_aspect)
     small = Image.fromarray(np.clip(g, 0, 255).astype(np.uint8)).resize(
         (cols, rows), Image.Resampling.LANCZOS
     )
     sg = np.array(small)
-    ramp = "@%#MW*+=-:. "
+    # Avoid '=' and '-' which create horizontal scanline banding across dark blazers
+    ramp = "@%#WM8B0Qo*+;:,. "
     lines = []
     for r in range(rows):
         row_chars = []
@@ -176,11 +176,13 @@ def build_ascii_rows(rows: int = 96) -> tuple[list[str], int]:
 
 def render_hero() -> str:
     w, h = 1000, 480
-    ascii_lines, cols = build_ascii_rows(rows=96)
+    # Match vertical pitch (row_dy) to ~0.75 of font-size so stacked lines have no white gaps
+    row_dy = 4.65
+    ascii_font = 6.20
+    char_aspect = (0.60 * ascii_font) / row_dy
+    ascii_lines, cols = build_ascii_rows(rows=90, char_aspect=char_aspect)
 
     area_x, area_w = 565, 390
-    row_dy = 4.45
-    ascii_font = 4.45
     approx_w = cols * ascii_font * 0.60
     if approx_w > area_w:
         scale = area_w / approx_w
@@ -201,7 +203,7 @@ def render_hero() -> str:
         )
 
     extra_css = f"""
-      .ascii-row {{ font-family: 'JetBrains Mono', monospace; font-size: {ascii_font:.2f}px; fill: {INK}; xml:space: preserve; white-space: pre; }}
+      .ascii-row {{ font-family: 'JetBrains Mono', monospace; font-size: {ascii_font:.2f}px; fill: {INK}; text-rendering: geometricPrecision; xml:space: preserve; white-space: pre; }}
     """
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Gaurav Gautam Hero Card">
   <defs><style>{base_styles(extra_css)}</style></defs>

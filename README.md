@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/gulmohargautam2005-bit"><img src="./cards/hero.svg?v=2" width="100%" alt="Gaurav Gautam — B.Tech CSE, Full-Stack & AI Systems" /></a>
+  <a href="https://github.com/gulmohargautam2005-bit"><img src="./cards/hero.svg?v=3" width="100%" alt="Gaurav Gautam — B.Tech CSE, Full-Stack & AI Systems" /></a>
 </p>
 
 <p align="center">
