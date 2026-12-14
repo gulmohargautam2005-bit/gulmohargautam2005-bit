@@ -176,11 +176,11 @@ def build_ascii_rows(rows: int = 90, char_aspect: float = 0.80) -> tuple[list[st
 
 def render_hero() -> str:
     w, h = 1000, 480
-    # Match vertical pitch (row_dy) to ~0.75 of font-size so stacked lines have no white gaps
-    row_dy = 4.65
-    ascii_font = 6.20
+    # Integer 5.00px vertical pitch slightly tighter than glyph cap height prevents subpixel seams at all DPIs
+    row_dy = 5.00
+    ascii_font = 7.00
     char_aspect = (0.60 * ascii_font) / row_dy
-    ascii_lines, cols = build_ascii_rows(rows=90, char_aspect=char_aspect)
+    ascii_lines, cols = build_ascii_rows(rows=85, char_aspect=char_aspect)
 
     area_x, area_w = 565, 390
     approx_w = cols * ascii_font * 0.60
