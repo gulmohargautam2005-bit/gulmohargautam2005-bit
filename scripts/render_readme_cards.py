@@ -1,4 +1,4 @@
-"""Render animated (and STATIC=1) SVG profile cards from data/contributions.json and assets/photo.jpg."""
+"""Render animated (and STATIC=1) SVG profile cards at 1000px scale from real data."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from PIL import Image, ImageEnhance
 ROOT = Path(__file__).resolve().parent.parent
 CARDS_DIR = ROOT / "cards"
 DATA_PATH = ROOT / "data" / "contributions.json"
+CUTOUT_PATH = ROOT / "assets" / "portrait_cutout.png"
 PHOTO_PATH = ROOT / "assets" / "photo.jpg"
 FONTS_DIR = ROOT / "assets" / "fonts"
 
@@ -28,11 +29,13 @@ STATIC = os.environ.get("STATIC", "0") == "1"
 BG_CARD = "#FAF8F4"
 BORDER = "#E5E0D5"
 INK = "#18181B"
-MUTED = "#52525B"
+MUTED = "#71717A"
+BODY = "#3F3F46"
 BRAND = "#0F766E"
-HEAT_COLORS = ["#EBE7DE", "#CCFBF1", "#5EEAD4", "#14B8A6", "#0F766E"]
+# Zero days use palest brand tint (#E6F4F1), active days use 4 progressively darker emerald quartiles
+HEAT_COLORS = ["#E6F4F1", "#99F6E4", "#2DD4BF", "#14B8A6", "#0F766E"]
 
-SUBSET_CHARS = "".join(chr(c) for c in range(32, 127)) + "→←↑↓•·—"
+SUBSET_CHARS = "".join(chr(c) for c in range(32, 127)) + "→←↑↓↗•·—★"
 
 
 def verify_font_subfamily(ttf_path: Path, expected_subfamily: str) -> None:
@@ -107,15 +110,9 @@ def base_styles(extra: str = "") -> str:
         from { opacity: 0; transform: translateY(8px); }
         to { opacity: 1; transform: translateY(0); }
       }
-      @keyframes fadeIn {
-        to { opacity: 1; }
-      }
-      @keyframes barGrow {
-        to { transform: scaleY(1); }
-      }
-      @keyframes rowPrint {
-        to { opacity: 1; }
-      }
+      @keyframes fadeIn { to { opacity: 1; } }
+      @keyframes barGrow { to { transform: scaleY(1); } }
+      @keyframes rowPrint { to { opacity: 1; } }
       @media (prefers-reduced-motion: reduce) {
         .fade-up, .fade-in, .bar-grow, .anim-row {
           animation: none !important;
@@ -129,11 +126,9 @@ def base_styles(extra: str = "") -> str:
       {font_faces_css()}
       .card {{ fill: {BG_CARD}; stroke: {BORDER}; stroke-width: 1.5; }}
       .serif {{ font-family: 'Instrument Serif', Georgia, serif; fill: {INK}; }}
-      .serif-it {{ font-family: 'Instrument Serif', Georgia, serif; font-style: italic; fill: {BRAND}; }}
+      .serif-it {{ font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }}
       .mono {{ font-family: 'JetBrains Mono', monospace; }}
-      .kicker {{ font-size: 10.5px; letter-spacing: 0.14em; fill: {BRAND}; }}
-      .muted {{ font-size: 11px; fill: {MUTED}; }}
-      .body {{ font-size: 12px; fill: #3F3F46; }}
+      .sans {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }}
       {anim}
       {extra}
     """
@@ -143,127 +138,131 @@ def delay_attr(ms: int) -> str:
     return "" if STATIC else f' style="animation-delay:{ms}ms"'
 
 
-def build_ascii_and_avatar() -> tuple[list[str], str]:
-    im = Image.open(PHOTO_PATH).convert("RGB")
-    # Small circular avatar data URI
-    thumb = im.resize((88, 88), Image.Resampling.LANCZOS)
-    buf = io.BytesIO()
-    thumb.save(buf, format="JPEG", quality=88)
-    photo_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+def build_ascii_rows(rows: int = 96) -> tuple[list[str], int]:
+    """Convert background-removed Option A portrait into monochrome ASCII lines."""
+    src_path = CUTOUT_PATH if CUTOUT_PATH.exists() else PHOTO_PATH
+    im = Image.open(src_path).convert("RGB")
+    raw = np.array(im.convert("L"), dtype=np.float32)
+    bg_mask = raw >= 247
 
-    # 92-row ASCII portrait with boosted contrast and flattened bright background
-    gray = im.convert("L")
-    gray = ImageEnhance.Contrast(gray).enhance(1.72)
-    gray = ImageEnhance.Sharpness(gray).enhance(1.4)
-    arr = np.array(gray, dtype=np.float32)
-    arr[arr >= 224] = 255.0
+    gray = Image.fromarray(raw.astype(np.uint8))
+    gray = ImageEnhance.Contrast(gray).enhance(1.68)
+    gray = ImageEnhance.Sharpness(gray).enhance(1.6)
+    g = np.array(gray, dtype=np.float32) / 255.0
+    g = np.power(g, 1.22) * 255.0
+    g[bg_mask] = 255.0
 
-    rows = 92
-    # Square photo: compensate monospace char width (~0.57 of line height)
-    cols = int(rows / 0.57)
-    small = Image.fromarray(arr.astype(np.uint8)).resize((cols, rows), Image.Resampling.LANCZOS)
+    char_aspect = 0.58
+    cols = int(rows * (im.width / im.height) / char_aspect)
+    small = Image.fromarray(np.clip(g, 0, 255).astype(np.uint8)).resize(
+        (cols, rows), Image.Resampling.LANCZOS
+    )
     sg = np.array(small)
-    ramp = "@%#*+=-:. "
+    ramp = "@%#MW*+=-:. "
     lines = []
     for r in range(rows):
-        row_str = "".join(
-            ramp[min(len(ramp) - 1, int(sg[r, c] / 256.0 * len(ramp)))]
-            for c in range(cols)
-        ).rstrip()
-        lines.append(row_str)
-    return lines, photo_b64
+        row_chars = []
+        for c in range(cols):
+            val = sg[r, c]
+            if val >= 245:
+                row_chars.append(" ")
+            else:
+                idx = min(len(ramp) - 2, int((val / 245.0) * (len(ramp) - 1)))
+                row_chars.append(ramp[idx])
+        lines.append("".join(row_chars).rstrip())
+    return lines, cols
 
 
-def render_hero(data: dict) -> str:
-    w, h = 850, 326
-    ascii_lines, photo_b64 = build_ascii_and_avatar()
-    row_dy = 3.2
-    ascii_x = 516
-    ascii_start_y = 22
+def render_hero() -> str:
+    w, h = 1000, 480
+    ascii_lines, cols = build_ascii_rows(rows=96)
+
+    area_x, area_w = 565, 390
+    row_dy = 4.45
+    ascii_font = 4.45
+    approx_w = cols * ascii_font * 0.60
+    if approx_w > area_w:
+        scale = area_w / approx_w
+        ascii_font *= scale
+        row_dy *= scale
+        approx_w = cols * ascii_font * 0.60
+    ascii_x = area_x + max(0.0, (area_w - approx_w) / 2.0)
+    ascii_y0 = max(24.0, (h - len(ascii_lines) * row_dy) / 2.0 + 4.0)
 
     row_els = []
     for idx, line in enumerate(ascii_lines):
         esc = html.escape(line) if line else " "
-        y = ascii_start_y + idx * row_dy
+        y = ascii_y0 + idx * row_dy
         cls = "ascii-row" if STATIC else "ascii-row anim-row"
         row_els.append(
-            f'<text x="{ascii_x}" y="{y:.2f}" class="{cls}"{delay_attr(idx * 18)}>{esc}</text>'
+            f'<text x="{ascii_x:.1f}" y="{y:.2f}" class="{cls}"{delay_attr(idx * 18)}>'
+            f'<tspan>{esc}</tspan></text>'
         )
-    ascii_block = "\n    ".join(row_els)
 
-    total = data["total_contributions"]
     extra_css = f"""
-      .pill-bg {{ fill: #FFFFFF; stroke: #D6D1C4; stroke-width: 1; }}
-      .pill-accent {{ fill: {BRAND}; }}
-      .pill-txt {{ font-size: 11px; fill: {INK}; }}
-      .pill-txt-w {{ font-size: 11px; fill: {BG_CARD}; }}
-      .ascii-row {{ font-family: 'JetBrains Mono', monospace; font-size: 3.15px; fill: {INK}; xml:space: preserve; white-space: pre; }}
+      .ascii-row {{ font-family: 'JetBrains Mono', monospace; font-size: {ascii_font:.2f}px; fill: {INK}; xml:space: preserve; white-space: pre; }}
     """
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Gaurav Gautam Hero Card">
+  <defs><style>{base_styles(extra_css)}</style></defs>
+  <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="16" class="card" />
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Gaurav Gautam — AI/ML and Full-Stack Developer">
-  <defs>
-    <clipPath id="avatarClip">
-      <circle cx="56" cy="56" r="22" />
-    </clipPath>
-    <style>{base_styles(extra_css)}</style>
-  </defs>
-
-  <rect x="1" y="1" width="{w-2}" height="{h-2}" rx="14" class="card" />
-  <line x1="486" y1="22" x2="486" y2="{h-22}" stroke="{BORDER}" stroke-width="1" />
-
-  <g class="fade-up"{delay_attr(50)}>
-    <image href="data:image/jpeg;base64,{photo_b64}" x="34" y="34" width="44" height="44" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice" />
-    <circle cx="56" cy="56" r="22" fill="none" stroke="{BRAND}" stroke-width="1.5" />
-    <text x="90" y="52" class="mono kicker">GULMOHARGAUTAM2005-BIT</text>
-    <text x="90" y="68" class="mono muted">AI/ML &amp; Full-Stack Developer</text>
+  <g class="fade-up"{delay_attr(40)}>
+    <rect x="48" y="54" width="10" height="10" rx="2.5" fill="{BRAND}" />
+    <text x="68" y="64" class="mono" font-size="13.5" letter-spacing="1.6" fill="{MUTED}">B.TECH CSE  ·  FULL-STACK &amp; AI SYSTEMS</text>
   </g>
 
-  <g class="fade-up"{delay_attr(180)}>
-    <text x="34" y="128" font-size="48" class="serif">Gaurav <tspan class="serif-it">Gautam</tspan></text>
-    <text x="34" y="160" class="mono body">Building multi-agent AI, RAG pipelines,</text>
-    <text x="34" y="179" class="mono body">and FastAPI / MERN systems.</text>
+  <g class="fade-up"{delay_attr(140)}>
+    <text x="48" y="182" class="serif" font-size="118" letter-spacing="-1.5">Gaurav</text>
+    <text x="48" y="294" class="serif-it" font-size="118" letter-spacing="-1.5" fill="{BRAND}">Gautam</text>
   </g>
 
-  <g class="fade-up"{delay_attr(300)}>
-    <a href="https://github.com/gulmohargautam2005-bit" target="_blank">
-      <rect x="34" y="202" width="112" height="28" rx="6" class="pill-accent" />
-      <text x="50" y="220" class="mono pill-txt-w">GitHub →</text>
-    </a>
-    <a href="https://www.linkedin.com/in/gaurav-gautam-61046841a" target="_blank">
-      <rect x="156" y="202" width="122" height="28" rx="6" class="pill-bg" />
-      <text x="172" y="220" class="mono pill-txt">LinkedIn →</text>
-    </a>
-    <a href="https://sutradhar.duckdns.org" target="_blank">
-      <rect x="288" y="202" width="132" height="28" rx="6" class="pill-bg" />
-      <text x="303" y="220" class="mono pill-txt">Sutradhar →</text>
-    </a>
+  <g class="fade-up"{delay_attr(260)}>
+    <text x="50" y="350" class="sans" font-size="19" fill="{BODY}">Building multi-agent MERN backends,</text>
+    <text x="50" y="378" class="sans" font-size="19" fill="{BODY}">ML pipelines, and Docker-hosted tools.</text>
   </g>
 
-  <g class="fade-up"{delay_attr(420)}>
-    <line x1="34" y1="254" x2="462" y2="254" stroke="{BORDER}" stroke-width="1" />
-    <text x="34" y="278" class="mono muted">{total} contributions (last yr)  ·  16 public repos</text>
-    <text x="34" y="297" class="mono muted">Python · C++ · FastAPI · React · MongoDB · LangGraph</text>
+  <g class="fade-up"{delay_attr(360)}>
+    <text x="50" y="432" class="mono" font-size="13.5" fill="{BRAND}">sutradhar.duckdns.org ↗   ·   github.com/gulmohargautam2005-bit</text>
   </g>
 
-  <g>
-    {ascii_block}
-  </g>
+  <g>{"".join(row_els)}</g>
 </svg>
 """
 
 
+def compute_quartiles(days: list[dict]) -> tuple[float, float, float]:
+    nonzero = sorted(d["count"] for d in days if d["count"] > 0)
+    if not nonzero:
+        return (1.0, 2.0, 3.0)
+    q1, q2, q3 = np.quantile(nonzero, [0.25, 0.50, 0.75])
+    return float(q1), float(q2), float(q3)
+
+
+def count_to_level(count: int, q1: float, q2: float, q3: float) -> int:
+    if count <= 0:
+        return 0
+    if count <= q1:
+        return 1
+    if count <= q2:
+        return 2
+    if count <= q3:
+        return 3
+    return 4
+
+
 def render_graph(data: dict) -> str:
-    w, h = 850, 224
+    w, h = 1000, 300
     days = data["days"]
     first_dt = datetime.strptime(days[0]["date"], "%Y-%m-%d")
-    # GitHub contribution grid starts on Sunday (Python weekday(): Mon=0..Sun=6 -> (w+1)%7 gives Sun=0..Sat=6)
     lead_pad = (first_dt.weekday() + 1) % 7
 
-    cell = 11.5
-    gap = 3.2
+    q1, q2, q3 = compute_quartiles(days)
+
+    cell = 14.0
+    gap = 3.0
     step = cell + gap
-    origin_x = 38
-    origin_y = 84
+    origin_x = 51.0
+    origin_y = 106.0
 
     cells_svg = []
     month_labels = []
@@ -275,233 +274,258 @@ def render_graph(data: dict) -> str:
         row = idx % 7
         x = origin_x + col * step
         y = origin_y + row * step
-        level = max(0, min(4, int(d["level"])))
-        color = HEAT_COLORS[level]
-        delay = 850 + col * 14  # starts right after hero text
-        cls = "fade-in" if not STATIC else ""
-        cls_attr = f' class="{cls}"' if cls else ""
+        lvl = count_to_level(int(d["count"]), q1, q2, q3)
+        color = HEAT_COLORS[lvl]
+        delay = 700 + col * 14
+        cls_attr = "" if STATIC else ' class="fade-in"'
         cells_svg.append(
-            f'<rect x="{x:.1f}" y="{y:.1f}" width="{cell}" height="{cell}" rx="2.2" fill="{color}"{cls_attr}{delay_attr(delay)}><title>{d["date"]}: {d["count"]}</title></rect>'
+            f'<rect x="{x:.1f}" y="{y:.1f}" width="{cell:.0f}" height="{cell:.0f}" rx="3.2" fill="{color}"{cls_attr}{delay_attr(delay)}>'
+            f'<title>{d["date"]}: {d["count"]} contributions</title></rect>'
         )
 
         ym = d["date"][:7]
-        if row == 0 and ym not in seen_months and col >= 0:
+        if row == 0 and ym not in seen_months:
             seen_months.add(ym)
             lbl = datetime.strptime(ym, "%Y-%m").strftime("%b")
-            # Avoid crowding at the very end
-            if x < w - 55:
+            if 51 <= x <= w - 80:
                 month_labels.append(
-                    f'<text x="{x:.1f}" y="{origin_y - 9}" class="mono m-lbl">{lbl}</text>'
+                    f'<text x="{x:.1f}" y="{origin_y + 7 * step + 18:.1f}" class="mono" font-size="13" fill="{MUTED}">{lbl}</text>'
                 )
 
     legend_items = []
-    lx = w - 150
+    lx = w - 208
     for idx_l, col_hex in enumerate(HEAT_COLORS):
         legend_items.append(
-            f'<rect x="{lx + idx_l * 15}" y="192" width="11" height="11" rx="2" fill="{col_hex}" />'
+            f'<rect x="{lx + idx_l * 19}" y="256" width="14" height="14" rx="3" fill="{col_hex}" />'
         )
 
-    extra_css = f"""
-      .m-lbl {{ font-size: 9.5px; fill: {MUTED}; }}
-    """
-
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="GitHub contribution heatmap">
-  <defs><style>{base_styles(extra_css)}</style></defs>
-  <rect x="1" y="1" width="{w-2}" height="{h-2}" rx="14" class="card" />
+  <defs><style>{base_styles()}</style></defs>
+  <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="16" class="card" />
 
-  <g class="fade-up"{delay_attr(800)}>
-    <text x="34" y="34" class="mono kicker">CONTRIBUTION CALENDAR</text>
-    <text x="34" y="56" font-size="22" class="serif">{data["total_contributions"]} <tspan class="serif-it">contributions in the last year</tspan></text>
-    <text x="{w - 34}" y="46" text-anchor="end" class="mono muted">Updated {data["updated_at"][:10]}</text>
+  <g class="fade-up"{delay_attr(650)}>
+    <text x="50" y="68" font-size="40" class="serif">Every day, <tspan class="serif-it" fill="{BRAND}">in emerald</tspan></text>
+    <text x="{w - 50}" y="62" text-anchor="end" class="mono" font-size="13" letter-spacing="1.4" fill="{MUTED}">REFRESHED DAILY  ·  {data["updated_at"][:10]}</text>
   </g>
 
   <g>
-    {"".join(month_labels)}
     {"".join(cells_svg)}
+    {"".join(month_labels)}
   </g>
 
   <g class="fade-up"{delay_attr(1100)}>
-    <text x="38" y="201" class="mono m-lbl">Sun → Sat  ·  {data["active_days"]} active days</text>
-    <text x="{lx - 34}" y="201" class="mono m-lbl">Less</text>
+    <text x="51" y="268" class="mono" font-size="13" fill="{MUTED}">{data["active_days"]} active days  ·  {data["total_contributions"]} total</text>
+    <text x="{lx - 12}" y="268" text-anchor="end" class="mono" font-size="13" fill="{MUTED}">less</text>
     {"".join(legend_items)}
-    <text x="{lx + 80}" y="201" class="mono m-lbl">More</text>
+    <text x="{lx + 102}" y="268" class="mono" font-size="13" fill="{MUTED}">more</text>
   </g>
 </svg>
 """
 
 
 def render_bars(data: dict) -> str:
-    w, h = 850, 260
-    # Show up to last 12 months
+    w, h = 1000, 400
     monthly = data["monthly"][-12:]
     max_val = max([m["count"] for m in monthly] + [1])
 
-    chart_x = 42
-    chart_y = 104
-    chart_h = 106
-    slot_w = (w - 84) / len(monthly)
-    bar_w = min(38, slot_w * 0.56)
+    chart_x = 50.0
+    baseline_y = 334.0
+    max_bar_h = 162.0
+    bar_w = 37.0
+    gap = 15.0
 
+    best_idx = max(range(len(monthly)), key=lambda i: monthly[i]["count"])
     bars_svg = []
+    labels_svg = []
+
     for i, m in enumerate(monthly):
-        cnt = m["count"]
-        bh = max(4.0, (cnt / max_val) * chart_h) if cnt > 0 else 2.0
-        bx = chart_x + i * slot_w + (slot_w - bar_w) / 2
-        by = chart_y + chart_h - bh
-        is_peak = cnt == max_val and cnt > 0
-        fill = BRAND if is_peak else "#5EEAD4"
-        delay = 1450 + i * 55
-        cls = "bar-grow" if not STATIC else ""
-        cls_attr = f' class="{cls}"' if cls else ""
+        cnt = int(m["count"])
+        x = chart_x + i * (bar_w + gap)
+        cx = x + bar_w / 2.0
+
+        is_best = i == best_idx and cnt > 0
+        is_current = i == len(monthly) - 1
+
+        if cnt == 0:
+            bh = 4.0
+            by = baseline_y - bh
+            fill = "#E4E4E7"
+        else:
+            bh = max(12.0, (cnt / max_val) * max_bar_h)
+            by = baseline_y - bh
+            fill = BRAND if is_best else ("#D4D4D8" if is_current else INK)
+
+        delay = 1150 + i * 45
+        cls_attr = "" if STATIC else ' class="bar-grow"'
         bars_svg.append(
-            f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bar_w:.1f}" height="{bh:.1f}" rx="4" fill="{fill}"{cls_attr}{delay_attr(delay)} />'
+            f'<rect x="{x:.1f}" y="{by:.1f}" width="{bar_w:.0f}" height="{bh:.1f}" rx="5" fill="{fill}"{cls_attr}{delay_attr(delay)} />'
         )
-        bars_svg.append(
-            f'<text x="{bx + bar_w / 2:.1f}" y="{by - 6:.1f}" text-anchor="middle" class="mono b-val fade-in"{delay_attr(delay + 180)}>{cnt}</text>'
-        )
-        bars_svg.append(
-            f'<text x="{bx + bar_w / 2:.1f}" y="{chart_y + chart_h + 18:.1f}" text-anchor="middle" class="mono b-lbl">{html.escape(m["label"])}</text>'
-        )
+        if is_best:
+            cls_lbl = "" if STATIC else ' class="fade-in"'
+            bars_svg.append(
+                f'<text x="{cx:.1f}" y="{by - 10:.1f}" text-anchor="middle" class="mono" font-size="13.5" fill="{BRAND}"{cls_lbl}{delay_attr(delay + 180)}>{cnt}</text>'
+            )
 
-    busiest = data["busiest_day"]
-    busiest_dt = datetime.strptime(busiest["date"], "%Y-%m-%d").strftime("%b %d")
-
-    stats = [
-        ("CURRENT STREAK", f'{data["current_streak"]}d'),
-        ("LONGEST STREAK", f'{data["longest_streak"]}d'),
-        ("ACTIVE DAYS", f'{data["active_days"]}'),
-        ("BUSIEST DAY", f'{busiest["count"]} ({busiest_dt})'),
-    ]
-    stat_pills = []
-    sx = 396
-    for idx_s, (lbl, val) in enumerate(stats):
-        px = sx + idx_s * 107
-        stat_pills.append(
-            f'<rect x="{px}" y="22" width="100" height="44" rx="7" fill="#FFFFFF" stroke="{BORDER}" stroke-width="1" />'
-            f'<text x="{px + 10}" y="38" class="mono s-lbl">{lbl}</text>'
-            f'<text x="{px + 10}" y="56" class="mono s-val">{html.escape(val)}</text>'
+        lbl_fill = BRAND if is_best else MUTED
+        labels_svg.append(
+            f'<text x="{cx:.1f}" y="{baseline_y + 26:.1f}" text-anchor="middle" class="mono" font-size="13" fill="{lbl_fill}">{m["label"]}</text>'
         )
 
-    extra_css = f"""
-      .b-val {{ font-size: 9.5px; fill: {INK}; }}
-      .b-lbl {{ font-size: 10px; fill: {MUTED}; }}
-      .s-lbl {{ font-size: 8px; letter-spacing: 0.08em; fill: {MUTED}; }}
-      .s-val {{ font-size: 12px; fill: {BRAND}; }}
-    """
+    busiest_dt = datetime.strptime(data["busiest_day"]["date"], "%Y-%m-%d").strftime("%b %d")
+    total_days = len(data["days"])
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Monthly contributions and streak metrics">
-  <defs><style>{base_styles(extra_css)}</style></defs>
-  <rect x="1" y="1" width="{w-2}" height="{h-2}" rx="14" class="card" />
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Monthly contributions and streak stats">
+  <defs><style>{base_styles()}</style></defs>
+  <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="16" class="card" />
 
-  <g class="fade-up"{delay_attr(1350)}>
-    <text x="34" y="34" class="mono kicker">MONTHLY CADENCE</text>
-    <text x="34" y="56" font-size="24" class="serif">Velocity <tspan class="serif-it">&amp; Streaks</tspan></text>
-    {"".join(stat_pills)}
+  <g class="fade-up"{delay_attr(1100)}>
+    <text x="50" y="54" class="mono" font-size="13" letter-spacing="1.6" fill="{MUTED}">THE LAST 12 MONTHS ON GITHUB</text>
+    <text x="50" y="128" font-size="78" class="serif">{data["total_contributions"]} <tspan class="serif-it" fill="{INK}">contributions</tspan></text>
   </g>
 
-  <line x1="34" y1="{chart_y + chart_h}" x2="{w - 34}" y2="{chart_y + chart_h}" stroke="{BORDER}" stroke-width="1" />
   <g>
     {"".join(bars_svg)}
+    {"".join(labels_svg)}
+  </g>
+
+  <g class="fade-up"{delay_attr(1400)}>
+    <text x="712" y="132" font-size="54" class="serif-it" fill="{INK}">{data["current_streak"]}d <tspan font-size="30" fill="{MUTED}">/ {data["longest_streak"]}d</tspan></text>
+    <text x="712" y="158" class="sans" font-size="14" fill="{MUTED}">current streak · {data["longest_streak"]}d longest</text>
+
+    <text x="712" y="232" font-size="54" class="serif-it" fill="{INK}">{data["active_days"]} <tspan font-size="30" fill="{MUTED}">/ {total_days}</tspan></text>
+    <text x="712" y="258" class="sans" font-size="14" fill="{MUTED}">days with a commit</text>
+
+    <text x="712" y="332" font-size="54" class="serif-it" fill="{INK}">{data["busiest_day"]["count"]}</text>
+    <text x="712" y="358" class="sans" font-size="14" fill="{MUTED}">on the busiest day ({busiest_dt})</text>
   </g>
 </svg>
 """
 
 
-def render_tile(num: str, title_top: str, title_it: str, subtitle: str, url: str, delay_ms: int) -> str:
-    w, h = 270, 142
-    extra_css = f"""
-      .tile-sub {{ font-size: 10.5px; fill: {MUTED}; }}
-      .tile-go {{ font-size: 10.5px; fill: {BRAND}; }}
-    """
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(title_top)} {html.escape(title_it)}">
-  <defs><style>{base_styles(extra_css)}</style></defs>
-  <a href="{html.escape(url)}" target="_blank">
-    <rect x="1" y="1" width="{w-2}" height="{h-2}" rx="12" class="card" />
-    <g class="fade-up"{delay_attr(delay_ms)}>
-      <text x="20" y="30" class="mono kicker">{html.escape(num)}</text>
-      <text x="20" y="64" font-size="25" class="serif">{html.escape(title_top)} <tspan class="serif-it">{html.escape(title_it)}</tspan></text>
-      <text x="20" y="92" class="mono tile-sub">{html.escape(subtitle)}</text>
-      <line x1="20" y1="108" x2="{w-20}" y2="108" stroke="{BORDER}" stroke-width="1" />
-      <text x="20" y="126" class="mono tile-go">Explore →</text>
-    </g>
-  </a>
+def render_tile(
+    label: str,
+    stat_num: str,
+    stat_word: str,
+    line1: str,
+    line2: str,
+    bg_hex: str,
+    border_hex: str,
+    ink_hex: str,
+    sub_hex: str,
+    delay: int,
+) -> str:
+    w, h = 320, 240
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(label)}">
+  <defs><style>{base_styles()}</style></defs>
+  <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="16" fill="{bg_hex}" stroke="{border_hex}" stroke-width="1.5" />
+
+  <g class="fade-up"{delay_attr(delay)}>
+    <text x="26" y="42" class="mono" font-size="13" letter-spacing="1.6" fill="{sub_hex}">{html.escape(label)}</text>
+    <text x="{w - 26}" y="42" text-anchor="end" class="mono" font-size="17" fill="{ink_hex}">→</text>
+
+    <text x="26" y="118" font-size="50" class="serif" fill="{ink_hex}" style="fill:{ink_hex}">{html.escape(stat_num)} <tspan class="serif-it" style="fill:{ink_hex}">{html.escape(stat_word)}</tspan></text>
+
+    <text x="26" y="168" class="sans" font-size="15" fill="{sub_hex}" style="fill:{sub_hex}">{html.escape(line1)}</text>
+    <text x="26" y="191" class="sans" font-size="15" fill="{sub_hex}" style="fill:{sub_hex}">{html.escape(line2)}</text>
+  </g>
+</svg>
+"""
+
+
+def render_coding_header(theme: str) -> str:
+    w, h = 1000, 52
+    ink = "#F0F6FC" if theme == "dark" else INK
+    accent = "#2DD4BF" if theme == "dark" else BRAND
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="What I'm coding">
+  <defs><style>{base_styles()}</style></defs>
+  <g class="fade-up"{delay_attr(1950)}>
+    <text x="4" y="38" font-size="34" class="serif" style="fill:{ink}">What I'm <tspan class="serif-it" style="fill:{accent}">coding</tspan></text>
+  </g>
 </svg>
 """
 
 
 def render_repo_card(
     name: str,
-    tag: str,
+    dot_color: str,
     line1: str,
     line2: str,
-    stack: str,
-    url: str,
-    delay_ms: int,
+    line3: str,
+    footer: str,
+    delay: int,
 ) -> str:
-    w, h = 418, 174
-    extra_css = f"""
-      .badge {{ fill: #FFFFFF; stroke: {BORDER}; stroke-width: 1; }}
-      .badge-txt {{ font-size: 9.5px; fill: {BRAND}; }}
-      .r-desc {{ font-size: 11.2px; fill: #3F3F46; }}
-      .r-stack {{ font-size: 10px; fill: {MUTED}; }}
-    """
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Repository {html.escape(name)}">
-  <defs><style>{base_styles(extra_css)}</style></defs>
-  <a href="{html.escape(url)}" target="_blank">
-    <rect x="1" y="1" width="{w-2}" height="{h-2}" rx="12" class="card" />
-    <g class="fade-up"{delay_attr(delay_ms)}>
-      <circle cx="26" cy="28" r="4" fill="{BRAND}" />
-      <text x="38" y="32" class="mono kicker">{html.escape(tag)}</text>
-      <rect x="{w - 94}" y="16" width="74" height="22" rx="11" class="badge" />
-      <text x="{w - 57}" y="30" text-anchor="middle" class="mono badge-txt">Open →</text>
+    w, h = 320, 200
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{html.escape(name)}">
+  <defs><style>{base_styles()}</style></defs>
+  <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="16" class="card" />
 
-      <text x="22" y="68" font-size="28" class="serif">{html.escape(name)}</text>
-      <text x="22" y="96" class="mono r-desc">{html.escape(line1)}</text>
-      <text x="22" y="114" class="mono r-desc">{html.escape(line2)}</text>
+  <g class="fade-up"{delay_attr(delay)}>
+    <circle cx="30" cy="40" r="5.5" fill="{dot_color}" />
+    <text x="44" y="46" class="sans" font-size="19" font-weight="700" fill="{INK}">{html.escape(name)}</text>
 
-      <line x1="22" y1="134" x2="{w - 22}" y2="134" stroke="{BORDER}" stroke-width="1" />
-      <text x="22" y="154" class="mono r-stack">{html.escape(stack)}</text>
-    </g>
-  </a>
+    <text x="24" y="86" class="sans" font-size="14.5" fill="{BODY}">{html.escape(line1)}</text>
+    <text x="24" y="107" class="sans" font-size="14.5" fill="{BODY}">{html.escape(line2)}</text>
+    <text x="24" y="128" class="sans" font-size="14.5" fill="{BODY}">{html.escape(line3)}</text>
+
+    <text x="24" y="172" class="mono" font-size="13" fill="{MUTED}">{html.escape(footer)}</text>
+  </g>
 </svg>
 """
 
 
 def render_stack() -> str:
-    w, h = 850, 128
-    tools = [
-        "Python", "C++", "JavaScript", "React", "Node.js", "Express",
-        "FastAPI", "LangGraph", "MongoDB", "Redis", "Qdrant", "Docker",
-        "TensorFlow", "MLflow", "DVC", "Socket.IO",
+    w, h = 1000, 148
+    items = [
+        ("Languages", ["Python", "JavaScript", "C++", "SQL / T-SQL"]),
+        ("Backend & AI", ["Node / Express", "FastAPI", "LangGraph", "Qdrant RAG", "TensorFlow", "Redis"]),
+        ("Frontend & Infra", ["React", "Tailwind", "Socket.IO", "MongoDB", "Docker", "Caddy"]),
     ]
-    pills = []
-    # Lay out cleanly in 2 rows of 8
-    x = 34
-    y = 60
-    for idx, t in enumerate(tools):
-        pw = max(62, len(t) * 7.2 + 22)
-        if x + pw > w - 34:
-            x = 34
-            y += 32
-        delay = 2850 + idx * 35
-        cls = "fade-in" if not STATIC else ""
-        cls_attr = f' class="{cls}"' if cls else ""
-        pills.append(
-            f'<g{cls_attr}{delay_attr(delay)}>'
-            f'<rect x="{x:.1f}" y="{y}" width="{pw:.1f}" height="24" rx="6" fill="#FFFFFF" stroke="{BORDER}" stroke-width="1" />'
-            f'<text x="{x + pw / 2:.1f}" y="{y + 15.5}" text-anchor="middle" class="mono t-txt">{html.escape(t)}</text>'
-            f'</g>'
-        )
-        x += pw + 8
 
-    extra_css = f"""
-      .t-txt {{ font-size: 10.5px; fill: {INK}; }}
-    """
+    pills = []
+    y_rows = [58, 98]
+    # Flatten nicely across 2 spacious rows of pills
+    all_pills = [
+        ("Python", True),
+        ("JavaScript", True),
+        ("C++", False),
+        ("T-SQL", False),
+        ("React", False),
+        ("Node / Express", True),
+        ("FastAPI", False),
+        ("LangGraph", True),
+        ("Qdrant", False),
+        ("TensorFlow", False),
+        ("Redis", False),
+        ("MongoDB", False),
+        ("Socket.IO", False),
+        ("Docker", True),
+        ("Caddy", False),
+        ("Power BI", False),
+    ]
+
+    x, row = 48, 0
+    for label, accent in all_pills:
+        pw = len(label) * 8.4 + 26
+        if x + pw > w - 44:
+            row += 1
+            x = 48
+        y = y_rows[min(row, 1)]
+        cls_bg = BRAND if accent else "#FFFFFF"
+        stroke = BRAND if accent else "#D6D1C4"
+        cls_txt = BG_CARD if accent else INK
+        pills.append(
+            f'<g class="fade-in"{delay_attr(2750 + row * 120)}>'
+            f'<rect x="{x}" y="{y}" width="{pw:.0f}" height="30" rx="8" fill="{cls_bg}" stroke="{stroke}" stroke-width="1" />'
+            f'<text x="{x + pw / 2:.1f}" y="{y + 19.5}" text-anchor="middle" class="mono" font-size="13" fill="{cls_txt}">{html.escape(label)}</text>'
+            f"</g>"
+        )
+        x += pw + 10
+
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="Tech stack">
-  <defs><style>{base_styles(extra_css)}</style></defs>
-  <rect x="1" y="1" width="{w-2}" height="{h-2}" rx="14" class="card" />
-  <g class="fade-up"{delay_attr(2800)}>
-    <text x="34" y="34" class="mono kicker">TECH STACK  ·  TOOLS I ACTUALLY SHIP WITH</text>
+  <defs><style>{base_styles()}</style></defs>
+  <rect x="1" y="1" width="{w - 2}" height="{h - 2}" rx="16" class="card" />
+  <g class="fade-up"{delay_attr(2700)}>
+    <text x="48" y="38" class="mono" font-size="13" letter-spacing="1.6" fill="{MUTED}">TECH STACK  ·  TOOLS I BUILD WITH</text>
   </g>
   {"".join(pills)}
 </svg>
@@ -512,82 +536,115 @@ def main() -> None:
     CARDS_DIR.mkdir(parents=True, exist_ok=True)
     data = json.loads(DATA_PATH.read_text(encoding="utf-8"))
 
-    (CARDS_DIR / "hero.svg").write_text(render_hero(data), encoding="utf-8")
+    (CARDS_DIR / "hero.svg").write_text(render_hero(), encoding="utf-8")
     (CARDS_DIR / "graph.svg").write_text(render_graph(data), encoding="utf-8")
     (CARDS_DIR / "bars.svg").write_text(render_bars(data), encoding="utf-8")
 
     tiles = [
         (
-            "01 / AGENTS & RAG",
-            "AI",
-            "Systems",
-            "LangGraph · Qdrant · Gemini · Groq",
-            "https://sutradhar.duckdns.org",
-            2000,
+            "BUILD",
+            "5",
+            "services",
+            "Sutradhar multi-agent app,",
+            "live on Docker & Caddy.",
+            "#2563EB",
+            "#1D4ED8",
+            "#FFFFFF",
+            "#DBEAFE",
+            1650,
         ),
         (
-            "02 / WEB & REALTIME",
-            "Full",
-            "Stack",
-            "React · Node · FastAPI · Socket.IO",
-            "https://github.com/gulmohargautam2005-bit/Wavechat",
-            2140,
+            "SOLVE",
+            "274",
+            "problems",
+            "C++ algorithmic solutions",
+            "tracked inside Leethub.",
+            "#EF4444",
+            "#DC2626",
+            "#FFFFFF",
+            "#FEE2E2",
+            1770,
         ),
         (
-            "03 / VISION & MLOPS",
-            "Applied",
-            "ML",
-            "TensorFlow · MLflow · DVC · Flask",
-            "https://github.com/gulmohargautam2005-bit/Kidney_AI",
-            2280,
+            "SHIP",
+            "17",
+            "repos",
+            "AI agents, ML pipelines,",
+            "MERN & T-SQL warehouses.",
+            "#FACC15",
+            "#EAB308",
+            "#18181B",
+            "#422006",
+            1890,
         ),
     ]
     for i, t in enumerate(tiles, 1):
         (CARDS_DIR / f"tile-{i}.svg").write_text(render_tile(*t), encoding="utf-8")
 
+    (CARDS_DIR / "coding-header-dark.svg").write_text(render_coding_header("dark"), encoding="utf-8")
+    (CARDS_DIR / "coding-header-light.svg").write_text(render_coding_header("light"), encoding="utf-8")
+
     repos = [
         (
             "Sutradhar",
-            "MULTI-AGENT SAAS",
-            "5 Express microservices with 7 LangGraph",
-            "agents, Qdrant RAG, Redis & Razorpay billing.",
-            "React · Node · LangGraph · Docker · Redis",
-            "https://sutradhar.duckdns.org",
-            2450,
+            "#0F766E",
+            "5-service MERN & LangGraph",
+            "workspace with Qdrant RAG,",
+            "Redis rate limits & Docker.",
+            "JavaScript  ·  live",
+            2050,
         ),
         (
             "Smart_sort_AI",
-            "1M1B AI SUSTAINABILITY",
-            "Multimodal, policy-grounded waste segregation",
-            "and recycling advisor built in Python.",
-            "Python · Multimodal AI · Sustainability",
-            "https://github.com/gulmohargautam2005-bit/Smart_sort_AI",
-            2570,
+            "#2563EB",
+            "FastAPI & Gemini 2.5 Flash",
+            "waste sorter grounded via",
+            "TF-IDF policy retrieval.",
+            "Python  ·  FastAPI",
+            2150,
         ),
         (
             "Kidney_AI",
-            "DEEP LEARNING & MLOPS",
-            "End-to-end kidney disease classification with",
-            "experiment tracking and data versioning.",
-            "Python · Jupyter · MLflow · DVC",
-            "https://github.com/gulmohargautam2005-bit/Kidney_AI",
-            2690,
+            "#EF4444",
+            "Renal medical image classifier",
+            "with TensorFlow, DVC,",
+            "MLflow tracking & Flask.",
+            "Jupyter  ·  TensorFlow",
+            2250,
         ),
         (
             "Wavechat",
-            "REALTIME MESSAGING",
-            "Full-stack live chat app with Socket.IO,",
-            "JWT auth, Arcjet protection & media uploads.",
-            "React · Express · Socket.IO · MongoDB",
-            "https://github.com/gulmohargautam2005-bit/Wavechat",
-            2810,
+            "#10B981",
+            "Real-time chat platform built",
+            "with React, Socket.IO,",
+            "MongoDB, Zustand & Arcjet.",
+            "JavaScript  ·  Socket.IO",
+            2350,
+        ),
+        (
+            "Shopeasy BI",
+            "#F59E0B",
+            "E-commerce funnel & review",
+            "sentiment pipeline across",
+            "SQL Server, Python & Power BI.",
+            "Jupyter  ·  Power BI",
+            2450,
+        ),
+        (
+            "DATA-WARE-HOUSE",
+            "#8B5CF6",
+            "End-to-end T-SQL warehouse",
+            "unifying ERP and CRM CSV",
+            "datasets with clean DDL.",
+            "T-SQL  ·  ETL",
+            2550,
         ),
     ]
     for i, r in enumerate(repos, 1):
         (CARDS_DIR / f"repo-{i}.svg").write_text(render_repo_card(*r), encoding="utf-8")
 
     (CARDS_DIR / "stack.svg").write_text(render_stack(), encoding="utf-8")
-    print(f"Rendered 11 SVG cards into {CARDS_DIR} (STATIC={int(STATIC)})")
+    print(f"Rendered 15 SVG cards into {CARDS_DIR} (STATIC={int(STATIC)})")
 
 
 if __name__ == "__main__":
