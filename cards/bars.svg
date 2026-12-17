@@ -62,7 +62,7 @@
     <text x="712" y="132" font-size="54" class="serif-it" fill="#18181B">7d <tspan font-size="30" fill="#71717A">/ 12d</tspan></text>
     <text x="712" y="158" class="sans" font-size="14" fill="#71717A">current streak · 12d longest</text>
 
-    <text x="712" y="232" font-size="54" class="serif-it" fill="#18181B">93 <tspan font-size="30" fill="#71717A">/ 368</tspan></text>
+    <text x="712" y="232" font-size="54" class="serif-it" fill="#18181B">93 <tspan font-size="30" fill="#71717A">/ 369</tspan></text>
     <text x="712" y="258" class="sans" font-size="14" fill="#71717A">days with a commit</text>
 
     <text x="712" y="332" font-size="54" class="serif-it" fill="#18181B">60</text>
