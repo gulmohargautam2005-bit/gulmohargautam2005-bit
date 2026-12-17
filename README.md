@@ -25,14 +25,14 @@
 
 <p align="center">
   <a href="https://sutradhar.duckdns.org"><img src="./cards/repo-1.svg?v=2" width="32.5%" alt="Sutradhar" /></a>
-  <a href="https://github.com/gulmohargautam2005-bit/Smart_sort_AI"><img src="./cards/repo-2.svg?v=2" width="32.5%" alt="Smart_sort_AI" /></a>
+  <a href="https://github.com/gulmohargautam2005-bit/LUXE"><img src="./cards/repo-2.svg?v=3" width="32.5%" alt="LUXE" /></a>
   <a href="https://github.com/gulmohargautam2005-bit/Kidney_AI"><img src="./cards/repo-3.svg?v=2" width="32.5%" alt="Kidney_AI" /></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/gulmohargautam2005-bit/Wavechat"><img src="./cards/repo-4.svg?v=2" width="32.5%" alt="Wavechat" /></a>
   <a href="https://github.com/gulmohargautam2005-bit/Shopeasy-consumer-intelligence-funnel-and-sentiment-analysis"><img src="./cards/repo-5.svg?v=2" width="32.5%" alt="Shopeasy consumer intelligence" /></a>
-  <a href="https://github.com/gulmohargautam2005-bit/DATA-WARE-HOUSE"><img src="./cards/repo-6.svg?v=2" width="32.5%" alt="DATA-WARE-HOUSE" /></a>
+  <a href="https://github.com/gulmohargautam2005-bit/Smart_sort_AI"><img src="./cards/repo-6.svg?v=3" width="32.5%" alt="Smart_sort_AI" /></a>
 </p>
 
 <p align="center">
