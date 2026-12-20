@@ -1,9 +1,9 @@
 {
   "username": "gulmohargautam2005-bit",
-  "updated_at": "2026-12-19T07:23:00Z",
+  "updated_at": "2026-12-20T07:31:26Z",
   "total_contributions": 1012,
   "active_days": 95,
-  "current_streak": 9,
+  "current_streak": 0,
   "longest_streak": 12,
   "busiest_day": {
     "date": "2026-07-18",
@@ -77,41 +77,6 @@
     }
   ],
   "days": [
-    {
-      "date": "2025-12-14",
-      "count": 0,
-      "level": 0
-    },
-    {
-      "date": "2025-12-15",
-      "count": 0,
-      "level": 0
-    },
-    {
-      "date": "2025-12-16",
-      "count": 0,
-      "level": 0
-    },
-    {
-      "date": "2025-12-17",
-      "count": 0,
-      "level": 0
-    },
-    {
-      "date": "2025-12-18",
-      "count": 0,
-      "level": 0
-    },
-    {
-      "date": "2025-12-19",
-      "count": 0,
-      "level": 0
-    },
-    {
-      "date": "2025-12-20",
-      "count": 0,
-      "level": 0
-    },
     {
       "date": "2025-12-21",
       "count": 0,
@@ -1929,6 +1894,11 @@
     },
     {
       "date": "2026-12-19",
+      "count": 0,
+      "level": 0
+    },
+    {
+      "date": "2026-12-20",
       "count": 0,
       "level": 0
     }
